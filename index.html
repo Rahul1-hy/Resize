@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Image Tool — Resize • Compress • Convert</title>
+<style>
+  :root{
+    --bg:#0b0e1a;
+    --card:#141a2e;
+    --card2:#1b2340;
+    --border:#2a3358;
+    --text:#e8eaf6;
+    --muted:#8b93b8;
+    --accent:#7c4dff;
+    --accent2:#00d4ff;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:var(--bg);
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(124,77,255,.25), transparent 45%),
+      radial-gradient(circle at 85% 100%, rgba(0,212,255,.18), transparent 45%);
+    background-attachment:fixed;
+    color:var(--text);
+    min-height:100vh;
+    padding:24px 16px 60px;
+  }
+  .wrap{max-width:1080px;margin:0 auto}
+
+  header{text-align:center;margin-bottom:28px}
+  header h1{
+    font-size:clamp(22px,3.5vw,34px);
+    font-weight:800;
+    letter-spacing:-.5px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  header p{color:var(--muted);margin-top:8px;font-size:14px}
+
+  .card{
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:20px;
+    margin-bottom:18px;
+  }
+
+  /* ---------- Drop zone ---------- */
+  #dropZone{
+    border:2px dashed var(--border);
+    border-radius:var(--radius);
+    padding:40px 20px;
+    text-align:center;
+    cursor:pointer;
+    transition:.2s;
+    background:var(--card);
+  }
+  #dropZone:hover,#dropZone.drag{
+    border-color:var(--accent);
+    background:rgba(124,77,255,.08);
+  }
+  #dropZone .icon{font-size:44px;line-height:1;margin-bottom:12px}
+  #dropZone h3{font-size:17px;margin-bottom:6px}
+  #dropZone p{color:var(--muted);font-size:13px}
+  #dropZone .hint{margin-top:12px;font-size:12px;color:var(--muted)}
+
+  /* ---------- Grid ---------- */
+  .workspace{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:820px){.workspace{grid-template-columns:1fr}}
+
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+  .panel h4{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:12px}
+
+  .preview{
+    height:240px;
+    display:flex;align-items:center;justify-content:center;
+    background:repeating-conic-gradient(#1b2340 0% 25%, #141a2e 0% 50%) 50% / 20px 20px;
+    border-radius:12px;
+    overflow:hidden;
+    border:1px solid var(--border);
+  }
+  .preview img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+  .preview .empty{color:var(--muted);font-size:13px;padding:20px;text-align:center}
+
+  .meta{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.7;word-break:break-all}
+  .meta b{color:var(--text);font-weight:600}
+
+  /* ---------- Controls ---------- */
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:560px){.controls{grid-template-columns:1fr}}
+
+  label.field{display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px}
+
+  input[type="number"],select{
+    width:100%;
+    background:var(--card2);
+    border:1px solid var(--border);
+    color:var(--text);
+    border-radius:10px;
+    padding:11px 12px;
+    font-size:14px;
+    outline:none;
+    transition:.15s;
+  }
+  input[type="number"]:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,77,255,.15)}
+  select{cursor:pointer;appearance:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%238b93b8'><path d='M6 9L1 4h10z'/></svg>");
+    background-repeat:no-repeat;background-position:right 12px center;
+  }
+
+  input[type="range"]{
+    width:100%;accent-color:var(--accent);cursor:pointer;
+  }
+
+  .checkline{display:flex;align-items:center;gap:9px;font-size:13.5px;cursor:pointer;user-select:none;margin-top:22px}
+  .checkline input{width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+
+  .presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .presets button{
+    background:var(--card2);border:1px solid var(--border);color:var(--text);
+    padding:7px 13px;border-radius:9px;font-size:12.5px;cursor:pointer;transition:.15s;
+  }
+  .presets button:hover{border-color:var(--accent);color:#fff;background:rgba(124,77,255,.15)}
+
+  .actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:4px}
+
+  .btn{
+    flex:1;min-width:150px;
+    border:none;border-radius:12px;padding:14px 20px;
+    font-size:14.5px;font-weight:700;cursor:pointer;transition:.18s;
+    font-family:inherit;
+  }
+  .btn-primary{
+    background:linear-gradient(90deg,var(--accent),#5a2ee0);
+    color:#fff;
+    box-shadow:0 6px 20px rgba(124,77,255,.35);
+  }
+  .btn-primary:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 10px 26px rgba(124,77,255,.5)}
+  .btn-primary:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+
+  .btn-ghost{
+    background:var(--card2);border:1px solid var(--border);color:var(--text);
+  }
+  .btn-ghost:hover{border-color:var(--accent)}
+  .btn-green{background:linear-gradient(90deg,#00c853,#00a344);color:#fff;box-shadow:0 6px 20px rgba(0,200,83,.3)}
+  .btn-green:hover{transform:translateY(-2px)}
+
+  .qualityRow{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .qualityRow .val{
+    font-weight:700;color:var(--accent2);font-size:13px;
+    background:rgba(0,212,255,.1);padding:2px 9px;border-radius:6px;
+  }
+
+  .savings{
+    margin-top:12px;padding:12px 14px;border-radius:11px;font-size:13px;
+    background:rgba(0,200,83,.1);border:1px solid rgba(0,200,83,.3);color:#7dffb0;
+    display:none;
+  }
+  .savings.bigger{background:rgba(255,82,82,.1);border-color:rgba(255,82,82,.3);color:#ff9c9c}
+
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:26px;line-height:1.8}
+
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  input[type=number]{-moz-appearance:textfield}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Image Tool</h1>
+    <p>Resize • Compress • Convert — JPG, PNG, WEBP | 100% Browser me, koi upload nahi hota 🔒</p>
+  </header>
+
+  <!-- Drop zone -->
+  <div id="dropZone">
+    <div class="icon">🖼️</div>
+    <h3>Image yahan drop karein ya click karein</h3>
+    <p>JPG, PNG, WEBP, GIF, BMP — koi bhi image</p>
+    <div class="hint">💡 Tip: Ctrl+V se bhi paste kar sakte hain</div>
+    <input type="file" id="fileInput" accept="image/*" hidden />
+  </div>
+
+  <!-- Workspace -->
+  <div class="workspace" style="margin-top:18px">
+
+    <div class="panel">
+      <h4>Original</h4>
+      <div class="preview" id="origPreview">
+        <div class="empty">Abhi koi image select nahi ki gayi</div>
+      </div>
+      <div class="meta" id="origMeta"></div>
+    </div>
+
+    <div class="panel">
+      <h4>Result</h4>
+      <div class="preview" id="outPreview">
+        <div class="empty">Process karne ke baad yahan dikhega</div>
+      </div>
+      <div class="meta" id="outMeta"></div>
+      <div class="savings" id="savings"></div>
+    </div>
+
+  </div>
+
+  <!-- Controls -->
+  <div class="card" style="margin-top:18px">
+    <div class="controls">
+
+      <div>
+        <label class="field">Width (px)</label>
+        <input type="number" id="widthInput" min="1" max="12000" value="0" disabled />
+      </div>
+
+      <div>
+        <label class="field">Height (px)</label>
+        <input type="number" id="heightInput" min="1" max="12000" value="0" disabled />
+      </div>
+
+      <div style="grid-column:1/-1">
+        <label class="checkline" style="margin-top:0">
+          <input type="checkbox" id="lockAspect" checked />
+          <span>Aspect ratio lock (proportion maintain rahega)</span>
+        </label>
+        <div class="presets">
+          <button data-scale="1">100%</button>
+          <button data-scale="0.75">75%</button>
+          <button data-scale="0.5">50%</button>
+          <button data-scale="0.25">25%</button>
+          <button data-scale="1920">1920px wide</button>
+          <button data-scale="1080">1080px wide</button>
+        </div>
+      </div>
+
+      <div>
+        <label class="field">Output Format</label>
+        <select id="formatSelect" disabled>
+          <option value="image/jpeg">JPG (JPEG)</option>
+          <option value="image/png">PNG</option>
+          <option value="image/webp">WEBP</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="qualityRow">
+          <label class="field" style="margin:0">Quality</label>
+          <span class="val" id="qualityVal">80%</span>
+        </div>
+        <input type="range" id="qualityRange" min="10" max="100" value="80" />
+        <div style="font-size:11.5px;color:var(--muted);margin-top:6px" id="qualityHint">
+          Kam quality = chhoti file size
+        </div>
+      </div>
+
+    </div>
+
+    <div class="actions" style="margin-top:20px">
+      <button class="btn btn-primary" id="processBtn" disabled>⚡ Process Image</button>
+      <button class="btn btn-green" id="downloadBtn" disabled style="display:none">⬇️ Download</button>
+      <button class="btn btn-ghost" id="resetBtn" style="flex:0 0 auto;min-width:110px">Reset</button>
+    </div>
+  </div>
+
+  <footer>
+    Sab kuch aapke browser me hi hota hai — koi image server par upload nahi hoti.<br>
+    Resize • Compress • Convert — free &amp; unlimited
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- Elements ---------- */
+  const dropZone    = document.getElementById('dropZone');
+  const fileInput   = document.getElementById('fileInput');
+  const widthInput  = document.getElementById('widthInput');
+  const heightInput = document.getElementById('heightInput');
+  const lockAspect  = document.getElementById('lockAspect');
+  const formatSel   = document.getElementById('formatSelect');
+  const qualityRange= document.getElementById('qualityRange');
+  const qualityVal  = document.getElementById('qualityVal');
+  const qualityHint = document.getElementById('qualityHint');
+  const processBtn  = document.getElementById('processBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const resetBtn    = document.getElementById('resetBtn');
+  const origPreview = document.getElementById('origPreview');
+  const outPreview  = document.getElementById('outPreview');
+  const origMeta    = document.getElementById('origMeta');
+  const outMeta     = document.getElementById('outMeta');
+  const savings     = document.getElementById('savings');
+
+  /* ---------- State ---------- */
+  let originalImg  = null;   // HTMLImageElement
+  let originalFile = null;   // File
+  let aspectRatio  = 1;
+  let resultBlob   = null;
+  let resultW = 0, resultH = 0, resultExt = 'jpg';
+
+  const EXT = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
+
+  /* ---------- Helpers ---------- */
+  function fmtSize(bytes){
+    if(bytes < 1024) return bytes + ' B';
+    if(bytes < 1048576) return (bytes/1024).toFixed(1) + ' KB';
+    return (bytes/1048576).toFixed(2) + ' MB';
+  }
+
+  function baseName(name){
+    return (name || 'image').replace(/\.[^.]+$/, '');
+  }
+
+  /* ---------- File handling ---------- */
+  function handleFile(file){
+    if(!file){ return; }
+    if(!file.type.startsWith('image/')){
+      alert('Sirf image files allowed hain (JPG, PNG, WEBP, etc.)');
+      return;
+    }
+
+    originalFile = file;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = function(){
+      originalImg = img;
+      aspectRatio = img.naturalWidth / img.naturalHeight;
+
+      widthInput.value  = img.naturalWidth;
+      heightInput.value = img.naturalHeight;
+      widthInput.disabled = heightInput.disabled = false;
+      formatSel.disabled = false;
+      processBtn.disabled = false;
+
+      // Original preview
+      origPreview.innerHTML = '';
+      const p = document.createElement('img');
+      p.src = url;
+      p.alt = 'original';
+      origPreview.appendChild(p);
+
+      origMeta.innerHTML =
+        '<b>File:</b> ' + file.name + '<br>' +
+        '<b>Size:</b> ' + fmtSize(file.size) + '<br>' +
+        '<b>Dimensions:</b> ' + img.naturalWidth + ' × ' + img.naturalHeight + ' px<br>' +
+        '<b>Type:</b> ' + (file.type || 'unknown');
+
+      // Reset output
+      clearOutput();
+    };
+
+    img.onerror = function(){
+      alert('Image load nahi ho payi. Doosri file try karein.');
+    };
+
+    img.src = url;
+  }
+
+  function clearOutput(){
+    resultBlob = null;
+    outPreview.innerHTML = '<div class="empty">Process karne ke baad yahan dikhega</div>';
+    outMeta.innerHTML = '';
+    savings.style.display = 'none';
+    savings.classList.remove('bigger');
+    downloadBtn.style.display = 'none';
+    downloadBtn.disabled = true;
+  }
+
+  /* ---------- Events: file input / drag / paste ---------- */
+  dropZone.addEventListener('click', function(){ fileInput.click(); });
+
+  fileInput.addEventListener('change', function(e){
+    handleFile(e.target.files[0]);
+    fileInput.value = '';   // same file dobara select kar sake
+  });
+
+  ['dragenter','dragover'].forEach(function(ev){
+    dropZone.addEventListener(ev, function(e){
+      e.preventDefault(); e.stopPropagation();
+      dropZone.classList.add('drag');
+    });
+  });
+  ['dragleave','drop'].forEach(function(ev){
+    dropZone.addEventListener(ev, function(e){
+      e.preventDefault(); e.stopPropagation();
+      dropZone.classList.remove('drag');
+    });
+  });
+  dropZone.addEventListener('drop', function(e){
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+
+  // Paste from clipboard
+  window.addEventListener('paste', function(e){
+    if(!e.clipboardData) return;
+    const items = e.clipboardData.items;
+    for(let i = 0; i < items.length; i++){
+      if(items[i].type && items[i].type.indexOf('image') === 0){
+        handleFile(items[i].getAsFile());
+        break;
+      }
+    }
+  });
+
+  /* ---------- Dimension inputs ---------- */
+  widthInput.addEventListener('input', function(){
+    if(lockAspect.checked && aspectRatio > 0){
+      const w = parseFloat(widthInput.value);
+      if(w > 0) heightInput.value = Math.max(1, Math.round(w / aspectRatio));
+    }
+  });
+
+  heightInput.addEventListener('input', function(){
+    if(lockAspect.checked && aspectRatio > 0){
+      const h = parseFloat(heightInput.value);
+      if(h > 0) widthInput.value = Math.max(1, Math.round(h * aspectRatio));
+    }
+  });
+
+  /* ---------- Presets ---------- */
+  document.querySelectorAll('.presets button').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      if(!originalImg) return;
+      const v = btn.dataset.scale;
+
+      if(v.indexOf('.') === 0 || parseFloat(v) < 100){
+        // percentage
+        const s = parseFloat(v);
+        widthInput.value  = Math.max(1, Math.round(originalImg.naturalWidth * s));
+        heightInput.value = Math.max(1, Math.round(originalImg.naturalHeight * s));
+      } else {
+        // fixed width
+        const w = parseInt(v, 10);
+        widthInput.value  = w;
+        heightInput.value = Math.max(1, Math.round(w / aspectRatio));
+      }
+    });
+  });
+
+  /* ---------- Quality slider ---------- */
+  qualityRange.addEventListener('input', function(){
+    qualityVal.textContent = qualityRange.value + '%';
+  });
+
+  formatSel.addEventListener('change', function(){
+    if(formatSel.value === 'image/png'){
+      qualityRange.disabled = true;
+      qualityHint.textContent = 'PNG lossless hai — quality slider ka asar nahi hoga';
+      qualityVal.style.opacity = '.4';
+    } else {
+      qualityRange.disabled = false;
+      qualityHint.textContent = 'Kam quality = chhoti file size';
+      qualityVal.style.opacity = '1';
+    }
+  });
+
+  /* ---------- Process ---------- */
+  processBtn.addEventListener('click', function(){
+    if(!originalImg) return;
+
+    let w = Math.round(parseFloat(widthInput.value));
+    let h = Math.round(parseFloat(heightInput.value));
+
+    if(!w || w < 1) w = originalImg.naturalWidth;
+    if(!h || h < 1) h = originalImg.naturalHeight;
+
+    // Safety cap
+    w = Math.min(w, 12000);
+    h = Math.min(h, 12000);
+
+    const format  = formatSel.value;
+    const quality = parseInt(qualityRange.value, 10) / 100;
+
+    const canvas = document.createElement('canvas');
+    canvas.width  = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // JPG me transparency ke liye white background
+    if(format === 'image/jpeg'){
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    ctx.drawImage(originalImg, 0, 0, w, h);
+
+    const cb = function(blob){
+      if(!blob){
+        alert('Conversion fail ho gaya. Doosra format try karein.');
+        return;
+      }
+      resultBlob = blob;
+      resultW = w;
+      resultH = h;
+      resultExt = EXT[format] || 'jpg';
+
+      const url = URL.createObjectURL(blob);
+      outPreview.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = 'result';
+      outPreview.appendChild(img);
+
+      outMeta.innerHTML =
+        '<b>Dimensions:</b> ' + w + ' × ' + h + ' px<br>' +
+        '<b>Format:</b> ' + resultExt.toUpperCase() + '<br>' +
+        '<b>Size:</b> ' + fmtSize(blob.size);
+
+      // Savings
+      const origSize = originalFile ? originalFile.size : 0;
+      if(origSize > 0){
+        const diff = origSize - blob.size;
+        const pct  = (diff / origSize) * 100;
+        savings.style.display = 'block';
+        if(diff > 0){
+          savings.classList.remove('bigger');
+          savings.textContent = '✅ ' + pct.toFixed(1) + '% chhoti ho gayi — ' +
+            fmtSize(origSize) + ' → ' + fmtSize(blob.size);
+        } else {
+          savings.classList.add('bigger');
+          savings.textContent = '⚠️ File thodi badi hai (' + fmtSize(origSize) +
+            ' → ' + fmtSize(blob.size) + ') — quality kam karein ya JPG chunein.';
+        }
+      }
+
+      downloadBtn.style.display = 'block';
+      downloadBtn.disabled = false;
+    };
+
+    // PNG ke liye quality parameter ignore hota hai
+    if(format === 'image/png'){
+      canvas.toBlob(cb, 'image/png');
+    } else {
+      canvas.toBlob(cb, format, quality);
+    }
+  });
+
+  /* ---------- Download ---------- */
+  downloadBtn.addEventListener('click', function(){
+    if(!resultBlob) return;
+    const name = baseName(originalFile ? originalFile.name : 'image') +
+                 '-' + resultW + 'x' + resultH + '.' + resultExt;
+
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(resultBlob);
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+  });
+
+  /* ---------- Reset ---------- */
+  resetBtn.addEventListener('click', function(){
+    originalImg = null;
+    originalFile = null;
+    aspectRatio = 1;
+
+    widthInput.value = 0;
+    heightInput.value = 0;
+    widthInput.disabled = heightInput.disabled = true;
+    formatSel.disabled = true;
+    formatSel.value = 'image/jpeg';
+    qualityRange.disabled = false;
+    qualityRange.value = 80;
+    qualityVal.textContent = '80%';
+    qualityVal.style.opacity = '1';
+    qualityHint.textContent = 'Kam quality = chhoti file size';
+    processBtn.disabled = true;
+
+    origPreview.innerHTML = '<div class="empty">Abhi koi image select nahi ki gayi</div>';
+    origMeta.innerHTML = '';
+    clearOutput();
+  });
+
+})();
+</script>
+</body>
+</html>
