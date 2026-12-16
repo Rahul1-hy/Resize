@@ -181,7 +181,7 @@
     <h3>Images yahan drop karein ya click karein</h3>
     <p>Multiple JPG, PNG, WEBP, GIF ya BMP ek saath select karein</p>
     <div class="hint">Picker mein Ctrl/Shift (Mac: Cmd) dabakar kai images chunein; ya multiple files yahan drop karein.</div>
-    <div class="hint">💡 Tip: Ctrl+V se bhi paste kar sakte hain</div>
+    <div class="hint">💡 Image copy karke page par click karein, phir Ctrl+V (Mac: Cmd+V) dabayein.</div>
     <input type="file" id="fileInput" accept="image/*" multiple hidden />
   </div>
 
@@ -494,11 +494,21 @@
   // Paste from clipboard
   window.addEventListener('paste', function(e){
     if(!e.clipboardData) return;
-    const files = Array.from(e.clipboardData.items)
+    if(e.target instanceof Element && e.target.closest('input:not([type="file"]), textarea, [contenteditable="true"]')) return;
+
+    const clipboardFiles = Array.from(e.clipboardData.files || [])
+      .filter(function(file){ return file.type && file.type.indexOf('image/') === 0; });
+    const itemFiles = Array.from(e.clipboardData.items || [])
       .filter(function(item){ return item.type && item.type.indexOf('image') === 0; })
       .map(function(item){ return item.getAsFile(); })
       .filter(Boolean);
-    handleFiles(files);
+    const files = clipboardFiles.length ? clipboardFiles : itemFiles;
+    if(files.length){
+      e.preventDefault();
+      handleFiles(files);
+    } else {
+      batchStatus.textContent = 'Clipboard mein image nahi mili. Image copy karke Ctrl+V karein.';
+    }
   });
 
   /* ---------- Dimension inputs ---------- */
