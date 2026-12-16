@@ -94,6 +94,11 @@
   .resultItem button{flex:0 0 auto;background:var(--accent);border:0;border-radius:8px;color:#fff;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer}
   .resultItem button:hover{filter:brightness(1.15)}
   .resultItem .error{color:#ff9c9c}
+  .downloadActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .downloadActions[hidden]{display:none}
+  .downloadActions button{background:var(--card2);border:1px solid var(--border);border-radius:9px;color:var(--text);padding:9px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .downloadActions button:hover:not(:disabled){border-color:var(--accent)}
+  .downloadActions button:disabled{opacity:.5;cursor:not-allowed}
   #batchStatus{color:var(--muted);font-size:12px;margin-top:10px;min-height:1em}
 
   /* ---------- Controls ---------- */
@@ -201,6 +206,10 @@
       <div class="results" id="resultsList">
         <div class="empty">Process karne ke baad yahan har image ka result dikhega</div>
       </div>
+      <div class="downloadActions" id="downloadActions" hidden>
+        <button type="button" id="downloadAllBtn">⬇️ Download all files</button>
+        <button type="button" id="downloadZipBtn">📦 Download all as ZIP</button>
+      </div>
       <div id="batchStatus" role="status" aria-live="polite"></div>
     </div>
 
@@ -292,6 +301,9 @@
   const origPreview = document.getElementById('origPreview');
   const origMeta    = document.getElementById('origMeta');
   const resultsList = document.getElementById('resultsList');
+  const downloadActions = document.getElementById('downloadActions');
+  const downloadAllBtn = document.getElementById('downloadAllBtn');
+  const downloadZipBtn = document.getElementById('downloadZipBtn');
   const batchStatus = document.getElementById('batchStatus');
 
   /* ---------- State ---------- */
@@ -302,6 +314,12 @@
   let isProcessing = false;
 
   const EXT = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
+  const CRC_TABLE = new Uint32Array(256);
+  for(let i = 0; i < CRC_TABLE.length; i++){
+    let crc = i;
+    for(let bit = 0; bit < 8; bit++) crc = (crc & 1) ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    CRC_TABLE[i] = crc >>> 0;
+  }
 
   /* ---------- Helpers ---------- */
   function fmtSize(bytes){
@@ -314,6 +332,90 @@
     const busy = isLoading || isProcessing;
     processBtn.disabled = busy || !images.some(function(item){ return !item.resultBlob; });
     resetBtn.disabled = busy;
+    updateDownloadButtons();
+  }
+
+  function updateDownloadButtons(){
+    const hasResults = images.some(function(item){ return !!item.resultBlob; });
+    const busy = isLoading || isProcessing;
+    downloadActions.hidden = !hasResults;
+    downloadAllBtn.disabled = busy || !hasResults;
+    downloadZipBtn.disabled = busy || !hasResults;
+  }
+
+  function downloadBlob(blob, filename){
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+  }
+
+  function crc32(bytes){
+    let crc = 0xffffffff;
+    for(let i = 0; i < bytes.length; i++){
+      crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  async function createZipBlob(items){
+    if(items.length > 65535) throw new Error('ZIP supports up to 65,535 files.');
+    const localParts = [];
+    const centralParts = [];
+    let localOffset = 0;
+    let centralSize = 0;
+
+    for(const item of items){
+      const name = new TextEncoder().encode(item.downloadName);
+      const data = new Uint8Array(await item.resultBlob.arrayBuffer());
+      if(data.length > 0xffffffff) throw new Error('A file is too large to include in this ZIP.');
+      const checksum = crc32(data);
+
+      const localHeader = new Uint8Array(30 + name.length);
+      const localView = new DataView(localHeader.buffer);
+      localView.setUint32(0, 0x04034b50, true);
+      localView.setUint16(4, 20, true);
+      localView.setUint16(12, 0x21, true);
+      localView.setUint32(14, checksum, true);
+      localView.setUint32(18, data.length, true);
+      localView.setUint32(22, data.length, true);
+      localView.setUint16(26, name.length, true);
+      localHeader.set(name, 30);
+      localParts.push(localHeader, data);
+
+      const centralHeader = new Uint8Array(46 + name.length);
+      const centralView = new DataView(centralHeader.buffer);
+      centralView.setUint32(0, 0x02014b50, true);
+      centralView.setUint16(4, 20, true);
+      centralView.setUint16(6, 20, true);
+      centralView.setUint16(14, 0x21, true);
+      centralView.setUint32(16, checksum, true);
+      centralView.setUint32(20, data.length, true);
+      centralView.setUint32(24, data.length, true);
+      centralView.setUint16(28, name.length, true);
+      centralView.setUint32(42, localOffset, true);
+      centralHeader.set(name, 46);
+      centralParts.push(centralHeader);
+
+      localOffset += localHeader.length + data.length;
+      centralSize += centralHeader.length;
+      if(localOffset > 0xffffffff || centralSize > 0xffffffff){
+        throw new Error('The selected files are too large for a standard ZIP.');
+      }
+    }
+
+    const endRecord = new Uint8Array(22);
+    const endView = new DataView(endRecord.buffer);
+    endView.setUint32(0, 0x06054b50, true);
+    endView.setUint16(8, items.length, true);
+    endView.setUint16(10, items.length, true);
+    endView.setUint32(12, centralSize, true);
+    endView.setUint32(16, localOffset, true);
+    return new Blob([...localParts, ...centralParts, endRecord], {type:'application/zip'});
   }
 
   function createResultRow(item){
@@ -346,6 +448,7 @@
     row.appendChild(info);
     row.appendChild(button);
     resultsList.appendChild(row);
+    updateDownloadButtons();
   }
 
   function addErrorRow(file, message){
@@ -599,6 +702,30 @@
       : 'All images processed. Download each result below.';
   });
 
+  downloadAllBtn.addEventListener('click', function(){
+    const ready = images.filter(function(item){ return item.resultBlob; });
+    if(!ready.length) return;
+    ready.forEach(function(item){ downloadBlob(item.resultBlob, item.downloadName); });
+    batchStatus.textContent = 'Started ' + ready.length +
+      ' separate downloads. If asked, allow multiple downloads in your browser.';
+  });
+
+  downloadZipBtn.addEventListener('click', async function(){
+    const ready = images.filter(function(item){ return item.resultBlob; });
+    if(!ready.length) return;
+    downloadZipBtn.disabled = true;
+    batchStatus.textContent = 'Creating ZIP file...';
+    try{
+      const zip = await createZipBlob(ready);
+      downloadBlob(zip, 'images.zip');
+      batchStatus.textContent = ready.length + ' image(s) downloaded as images.zip.';
+    } catch(error){
+      batchStatus.textContent = 'ZIP creation failed: ' + error.message;
+    } finally {
+      updateDownloadButtons();
+    }
+  });
+
   /* ---------- Reset ---------- */
   resetBtn.addEventListener('click', function(){
     images.forEach(function(item){ URL.revokeObjectURL(item.url); });
@@ -618,6 +745,7 @@
     downloadCounter = 1;
     batchStatus.textContent = '';
     resultsList.innerHTML = '<div class="empty">Process karne ke baad yahan har image ka result dikhega</div>';
+    updateDownloadButtons();
     fileInput.value = '';
 
     origPreview.innerHTML = '<div class="empty">Abhi koi image select nahi ki gayi</div>';
