@@ -87,6 +87,14 @@
 
   .meta{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.7;word-break:break-all}
   .meta b{color:var(--text);font-weight:600}
+  .results{display:grid;gap:10px;max-height:420px;overflow:auto}
+  .resultItem{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:var(--card2);border:1px solid var(--border);border-radius:10px}
+  .resultInfo{min-width:0;font-size:12px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+  .resultInfo strong{display:block;color:var(--text);font-size:13px}
+  .resultItem button{flex:0 0 auto;background:var(--accent);border:0;border-radius:8px;color:#fff;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer}
+  .resultItem button:hover{filter:brightness(1.15)}
+  .resultItem .error{color:#ff9c9c}
+  #batchStatus{color:var(--muted);font-size:12px;margin-top:10px;min-height:1em}
 
   /* ---------- Controls ---------- */
   .controls{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -145,21 +153,12 @@
     background:var(--card2);border:1px solid var(--border);color:var(--text);
   }
   .btn-ghost:hover{border-color:var(--accent)}
-  .btn-green{background:linear-gradient(90deg,#00c853,#00a344);color:#fff;box-shadow:0 6px 20px rgba(0,200,83,.3)}
-  .btn-green:hover{transform:translateY(-2px)}
 
   .qualityRow{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
   .qualityRow .val{
     font-weight:700;color:var(--accent2);font-size:13px;
     background:rgba(0,212,255,.1);padding:2px 9px;border-radius:6px;
   }
-
-  .savings{
-    margin-top:12px;padding:12px 14px;border-radius:11px;font-size:13px;
-    background:rgba(0,200,83,.1);border:1px solid rgba(0,200,83,.3);color:#7dffb0;
-    display:none;
-  }
-  .savings.bigger{background:rgba(255,82,82,.1);border-color:rgba(255,82,82,.3);color:#ff9c9c}
 
   footer{text-align:center;color:var(--muted);font-size:12px;margin-top:26px;line-height:1.8}
 
@@ -179,10 +178,10 @@
   <!-- Drop zone -->
   <div id="dropZone">
     <div class="icon">🖼️</div>
-    <h3>Image yahan drop karein ya click karein</h3>
-    <p>JPG, PNG, WEBP, GIF, BMP — koi bhi image</p>
+    <h3>Images yahan drop karein ya click karein</h3>
+    <p>Ek saath multiple JPG, PNG, WEBP, GIF ya BMP select karein</p>
     <div class="hint">💡 Tip: Ctrl+V se bhi paste kar sakte hain</div>
-    <input type="file" id="fileInput" accept="image/*" hidden />
+    <input type="file" id="fileInput" accept="image/*" multiple hidden />
   </div>
 
   <!-- Workspace -->
@@ -198,11 +197,10 @@
 
     <div class="panel">
       <h4>Result</h4>
-      <div class="preview" id="outPreview">
-        <div class="empty">Process karne ke baad yahan dikhega</div>
+      <div class="results" id="resultsList">
+        <div class="empty">Process karne ke baad yahan har image ka result dikhega</div>
       </div>
-      <div class="meta" id="outMeta"></div>
-      <div class="savings" id="savings"></div>
+      <div id="batchStatus" role="status" aria-live="polite"></div>
     </div>
 
   </div>
@@ -226,6 +224,9 @@
           <input type="checkbox" id="lockAspect" checked />
           <span>Aspect ratio lock (proportion maintain rahega)</span>
         </label>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:6px">
+          Batch mein width sab images par lagegi; aspect lock har image ka proportion alag se maintain karega.
+        </div>
         <div class="presets">
           <button data-scale="1">100%</button>
           <button data-scale="0.75">75%</button>
@@ -259,8 +260,7 @@
     </div>
 
     <div class="actions" style="margin-top:20px">
-      <button class="btn btn-primary" id="processBtn" disabled>⚡ Process Image</button>
-      <button class="btn btn-green" id="downloadBtn" disabled style="display:none">⬇️ Download</button>
+      <button class="btn btn-primary" id="processBtn" disabled>⚡ Process Images</button>
       <button class="btn btn-ghost" id="resetBtn" style="flex:0 0 auto;min-width:110px">Reset</button>
     </div>
   </div>
@@ -287,21 +287,18 @@
   const qualityVal  = document.getElementById('qualityVal');
   const qualityHint = document.getElementById('qualityHint');
   const processBtn  = document.getElementById('processBtn');
-  const downloadBtn = document.getElementById('downloadBtn');
   const resetBtn    = document.getElementById('resetBtn');
   const origPreview = document.getElementById('origPreview');
-  const outPreview  = document.getElementById('outPreview');
   const origMeta    = document.getElementById('origMeta');
-  const outMeta     = document.getElementById('outMeta');
-  const savings     = document.getElementById('savings');
+  const resultsList = document.getElementById('resultsList');
+  const batchStatus = document.getElementById('batchStatus');
 
   /* ---------- State ---------- */
-  let originalImg  = null;   // HTMLImageElement
-  let originalFile = null;   // File
+  let images = [];
   let aspectRatio  = 1;
-  let resultBlob   = null;
-  let resultW = 0, resultH = 0, resultExt = 'jpg';
   let downloadCounter = 1;
+  let isLoading = false;
+  let isProcessing = false;
 
   const EXT = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
 
@@ -312,68 +309,168 @@
     return (bytes/1048576).toFixed(2) + ' MB';
   }
 
+  function updateProcessButton(){
+    const busy = isLoading || isProcessing;
+    processBtn.disabled = busy || !images.some(function(item){ return !item.resultBlob; });
+    resetBtn.disabled = busy;
+  }
+
+  function createResultRow(item){
+    const row = document.createElement('div');
+    row.className = 'resultItem';
+
+    const info = document.createElement('div');
+    info.className = 'resultInfo';
+    const name = document.createElement('strong');
+    name.textContent = item.downloadName;
+    info.appendChild(name);
+    info.appendChild(document.createTextNode(
+      item.file.name + ' · ' + item.resultW + ' × ' + item.resultH + ' px · ' + fmtSize(item.resultBlob.size)
+    ));
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '⬇️ Download';
+    button.addEventListener('click', function(){
+      const url = URL.createObjectURL(item.resultBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = item.downloadName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+    });
+
+    row.appendChild(info);
+    row.appendChild(button);
+    resultsList.appendChild(row);
+  }
+
+  function addErrorRow(file, message){
+    const row = document.createElement('div');
+    row.className = 'resultItem';
+    const info = document.createElement('div');
+    info.className = 'resultInfo error';
+    info.textContent = file.name + ': ' + message;
+    row.appendChild(info);
+    resultsList.appendChild(row);
+  }
+
   /* ---------- File handling ---------- */
-  function handleFile(file){
-    if(!file){ return; }
-    if(!file.type.startsWith('image/')){
-      alert('Sirf image files allowed hain (JPG, PNG, WEBP, etc.)');
+  async function handleFiles(fileList){
+    const selected = Array.from(fileList || []);
+    if(!selected.length) return;
+    if(isLoading || isProcessing){
+      batchStatus.textContent = 'Please wait until the current images finish processing.';
       return;
     }
 
-    originalFile = file;
-    downloadCounter = 1;
-    const url = URL.createObjectURL(file);
-    const img = new Image();
+    const validFiles = selected.filter(function(file){ return file.type.startsWith('image/'); });
+    const rejectedCount = selected.length - validFiles.length;
+    if(rejectedCount) batchStatus.textContent = rejectedCount + ' non-image file(s) skipped.';
+    if(!validFiles.length) return;
 
-    img.onload = function(){
-      originalImg = img;
-      aspectRatio = img.naturalWidth / img.naturalHeight;
+    isLoading = true;
+    updateProcessButton();
+    let failedCount = 0;
 
-      widthInput.value  = img.naturalWidth;
-      heightInput.value = img.naturalHeight;
-      widthInput.disabled = heightInput.disabled = false;
-      formatSel.disabled = false;
-      processBtn.disabled = false;
+    const loaded = await Promise.all(validFiles.map(function(file){
+      return new Promise(function(resolve){
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function(){
+          resolve({ file:file, img:img, url:url, resultBlob:null });
+        };
+        img.onerror = function(){
+          URL.revokeObjectURL(url);
+          failedCount++;
+          resolve(null);
+        };
+        img.src = url;
+      });
+    }));
 
-      // Original preview
-      origPreview.innerHTML = '';
-      const p = document.createElement('img');
-      p.src = url;
-      p.alt = 'original';
-      origPreview.appendChild(p);
+    const newImages = loaded.filter(Boolean);
+    if(newImages.length){
+      const firstImage = images.length === 0;
+      images = images.concat(newImages);
+      if(firstImage){
+        const first = newImages[0];
+        aspectRatio = first.img.naturalWidth / first.img.naturalHeight;
+        widthInput.value = first.img.naturalWidth;
+        heightInput.value = first.img.naturalHeight;
+        widthInput.disabled = heightInput.disabled = false;
+        formatSel.disabled = false;
 
-      origMeta.innerHTML =
-        '<b>File:</b> ' + file.name + '<br>' +
-        '<b>Size:</b> ' + fmtSize(file.size) + '<br>' +
-        '<b>Dimensions:</b> ' + img.naturalWidth + ' × ' + img.naturalHeight + ' px<br>' +
-        '<b>Type:</b> ' + (file.type || 'unknown');
+        origPreview.innerHTML = '';
+        const preview = document.createElement('img');
+        preview.src = first.url;
+        preview.alt = 'First selected image preview';
+        origPreview.appendChild(preview);
+      }
 
-      // Reset output
-      clearOutput();
-    };
+      origMeta.textContent = images.length + ' image(s) loaded. First: ' +
+        images[0].file.name + ' (' + images[0].img.naturalWidth + ' × ' +
+        images[0].img.naturalHeight + ' px)';
+    }
 
-    img.onerror = function(){
-      alert('Image load nahi ho payi. Doosri file try karein.');
-    };
+    if(failedCount || rejectedCount){
+      batchStatus.textContent = newImages.length + ' image(s) ready; ' +
+        (failedCount + rejectedCount) + ' file(s) skipped or could not be opened.';
+    } else if(newImages.length){
+      batchStatus.textContent = newImages.length + ' image(s) ready to process.';
+    }
 
-    img.src = url;
+    isLoading = false;
+    updateProcessButton();
   }
 
-  function clearOutput(){
-    resultBlob = null;
-    outPreview.innerHTML = '<div class="empty">Process karne ke baad yahan dikhega</div>';
-    outMeta.innerHTML = '';
-    savings.style.display = 'none';
-    savings.classList.remove('bigger');
-    downloadBtn.style.display = 'none';
-    downloadBtn.disabled = true;
+  function canvasBlob(canvas, format, quality){
+    return new Promise(function(resolve, reject){
+      canvas.toBlob(function(blob){
+        if(blob) resolve(blob);
+        else reject(new Error('Conversion failed'));
+      }, format, quality);
+    });
+  }
+
+  async function processImage(item, format, quality, targetWidth, targetHeight){
+    let w = targetWidth;
+    let h = targetHeight;
+    if(lockAspect.checked){
+      w = Math.min(w, 12000);
+      h = Math.max(1, Math.round(w * item.img.naturalHeight / item.img.naturalWidth));
+    }
+    w = Math.max(1, Math.min(Math.round(w), 12000));
+    h = Math.max(1, Math.min(Math.round(h), 12000));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if(!ctx) throw new Error('Canvas is not available');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    if(format === 'image/jpeg'){
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.drawImage(item.img, 0, 0, w, h);
+
+    item.resultBlob = await canvasBlob(canvas, format, quality);
+    item.resultW = w;
+    item.resultH = h;
+    item.downloadName = 'img' + downloadCounter++ + '.' + EXT[format];
+    createResultRow(item);
   }
 
   /* ---------- Events: file input / drag / paste ---------- */
   dropZone.addEventListener('click', function(){ fileInput.click(); });
 
-  fileInput.addEventListener('change', function(e){
-    handleFile(e.target.files[0]);
+  fileInput.addEventListener('change', function(){
+    handleFiles(fileInput.files);
     fileInput.value = '';   // same file dobara select kar sake
   });
 
@@ -390,20 +487,17 @@
     });
   });
   dropZone.addEventListener('drop', function(e){
-    const f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if(f) handleFile(f);
+    handleFiles(e.dataTransfer.files);
   });
 
   // Paste from clipboard
   window.addEventListener('paste', function(e){
     if(!e.clipboardData) return;
-    const items = e.clipboardData.items;
-    for(let i = 0; i < items.length; i++){
-      if(items[i].type && items[i].type.indexOf('image') === 0){
-        handleFile(items[i].getAsFile());
-        break;
-      }
-    }
+    const files = Array.from(e.clipboardData.items)
+      .filter(function(item){ return item.type && item.type.indexOf('image') === 0; })
+      .map(function(item){ return item.getAsFile(); })
+      .filter(Boolean);
+    handleFiles(files);
   });
 
   /* ---------- Dimension inputs ---------- */
@@ -424,14 +518,14 @@
   /* ---------- Presets ---------- */
   document.querySelectorAll('.presets button').forEach(function(btn){
     btn.addEventListener('click', function(){
-      if(!originalImg) return;
+      if(!images.length) return;
       const v = btn.dataset.scale;
 
       if(v.indexOf('.') === 0 || parseFloat(v) < 100){
         // percentage
         const s = parseFloat(v);
-        widthInput.value  = Math.max(1, Math.round(originalImg.naturalWidth * s));
-        heightInput.value = Math.max(1, Math.round(originalImg.naturalHeight * s));
+        widthInput.value  = Math.max(1, Math.round(images[0].img.naturalWidth * s));
+        heightInput.value = Math.max(1, Math.round(images[0].img.naturalHeight * s));
       } else {
         // fixed width
         const w = parseInt(v, 10);
@@ -459,108 +553,45 @@
   });
 
   /* ---------- Process ---------- */
-  processBtn.addEventListener('click', function(){
-    if(!originalImg) return;
+  processBtn.addEventListener('click', async function(){
+    const pending = images.filter(function(item){ return !item.resultBlob; });
+    if(!pending.length || isProcessing) return;
+
+    isProcessing = true;
+    updateProcessButton();
+    batchStatus.textContent = 'Processing ' + pending.length + ' image(s)...';
 
     let w = Math.round(parseFloat(widthInput.value));
     let h = Math.round(parseFloat(heightInput.value));
-
-    if(!w || w < 1) w = originalImg.naturalWidth;
-    if(!h || h < 1) h = originalImg.naturalHeight;
-
-    // Safety cap
+    if(!w || w < 1) w = images[0].img.naturalWidth;
+    if(!h || h < 1) h = images[0].img.naturalHeight;
     w = Math.min(w, 12000);
     h = Math.min(h, 12000);
 
-    const format  = formatSel.value;
+    const format = formatSel.value;
     const quality = parseInt(qualityRange.value, 10) / 100;
+    let failedCount = 0;
 
-    const canvas = document.createElement('canvas');
-    canvas.width  = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-
-    // JPG me transparency ke liye white background
-    if(format === 'image/jpeg'){
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, w, h);
+    for(const item of pending){
+      try{
+        await processImage(item, format, quality, w, h);
+      } catch(error){
+        failedCount++;
+        addErrorRow(item.file, error.message);
+      }
     }
 
-    ctx.drawImage(originalImg, 0, 0, w, h);
-
-    const cb = function(blob){
-      if(!blob){
-        alert('Conversion fail ho gaya. Doosra format try karein.');
-        return;
-      }
-      resultBlob = blob;
-      resultW = w;
-      resultH = h;
-      resultExt = EXT[format] || 'jpg';
-
-      const url = URL.createObjectURL(blob);
-      outPreview.innerHTML = '';
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = 'result';
-      outPreview.appendChild(img);
-
-      outMeta.innerHTML =
-        '<b>Dimensions:</b> ' + w + ' × ' + h + ' px<br>' +
-        '<b>Format:</b> ' + resultExt.toUpperCase() + '<br>' +
-        '<b>Size:</b> ' + fmtSize(blob.size);
-
-      // Savings
-      const origSize = originalFile ? originalFile.size : 0;
-      if(origSize > 0){
-        const diff = origSize - blob.size;
-        const pct  = (diff / origSize) * 100;
-        savings.style.display = 'block';
-        if(diff > 0){
-          savings.classList.remove('bigger');
-          savings.textContent = '✅ ' + pct.toFixed(1) + '% chhoti ho gayi — ' +
-            fmtSize(origSize) + ' → ' + fmtSize(blob.size);
-        } else {
-          savings.classList.add('bigger');
-          savings.textContent = '⚠️ File thodi badi hai (' + fmtSize(origSize) +
-            ' → ' + fmtSize(blob.size) + ') — quality kam karein ya JPG chunein.';
-        }
-      }
-
-      downloadBtn.style.display = 'block';
-      downloadBtn.disabled = false;
-    };
-
-    // PNG ke liye quality parameter ignore hota hai
-    if(format === 'image/png'){
-      canvas.toBlob(cb, 'image/png');
-    } else {
-      canvas.toBlob(cb, format, quality);
-    }
-  });
-
-  /* ---------- Download ---------- */
-  downloadBtn.addEventListener('click', function(){
-    if(!resultBlob) return;
-    const name = 'img' + downloadCounter + '.' + resultExt;
-
-    const a = document.createElement('a');
-    const url = URL.createObjectURL(resultBlob);
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    downloadCounter++;
-    setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+    isProcessing = false;
+    updateProcessButton();
+    batchStatus.textContent = failedCount
+      ? 'Finished with ' + failedCount + ' failed image(s).'
+      : 'All images processed. Download each result below.';
   });
 
   /* ---------- Reset ---------- */
   resetBtn.addEventListener('click', function(){
-    originalImg = null;
-    originalFile = null;
+    images.forEach(function(item){ URL.revokeObjectURL(item.url); });
+    images = [];
     aspectRatio = 1;
 
     widthInput.value = 0;
@@ -573,12 +604,14 @@
     qualityVal.textContent = '80%';
     qualityVal.style.opacity = '1';
     qualityHint.textContent = 'Kam quality = chhoti file size';
-    processBtn.disabled = true;
     downloadCounter = 1;
+    batchStatus.textContent = '';
+    resultsList.innerHTML = '<div class="empty">Process karne ke baad yahan har image ka result dikhega</div>';
+    fileInput.value = '';
 
     origPreview.innerHTML = '<div class="empty">Abhi koi image select nahi ki gayi</div>';
-    origMeta.innerHTML = '';
-    clearOutput();
+    origMeta.textContent = '';
+    updateProcessButton();
   });
 
 })();
